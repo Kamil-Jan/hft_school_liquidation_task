@@ -9,7 +9,7 @@ DATA_DIR ?= data
 #   make walkforward WF_SPECS=features
 WF_SPECS ?= baseline
 
-.PHONY: help venv install test baselines flowgrid panel train walkforward regime report eda evaluate feature-select feature-explain feature-nb clean
+.PHONY: help venv install test baselines flowgrid panel train walkforward regime report eda evaluate feature-select feature-explain feature-nb story-precompute story-nb story clean
 
 help:
 	@echo "Setup"
@@ -33,6 +33,7 @@ help:
 	@echo "  feature-explain why the chosen features help -> feature_explanations.parquet"
 	@echo "  eda             EDA precompute + build/execute notebooks/01_exploration.ipynb"
 	@echo "  feature-nb      build/execute notebooks/02_feature_selection.ipynb (needs panels)"
+	@echo "  story           build/execute notebooks/03_story.ipynb — full narrative (~25 min)"
 	@echo ""
 	@echo "Review"
 	@echo "  evaluate    run signal() on DATA_DIR, report Score/turnover per (sym,tau)  (DATA_DIR=data_test)"
@@ -91,6 +92,18 @@ eda:
 	$(PY) scripts/eda/build_notebook.py
 	$(PY) -m jupyter nbconvert --to notebook --execute --inplace \
 		--ExecutePreprocessor.kernel_name=python3 notebooks/01_exploration.ipynb
+
+# Story notebook: needs panels, shipped models, EDA aggregates, walkforward parquets,
+# and regime diagnostic to already exist (see README "Building the story notebook").
+story-precompute:
+	$(PY) scripts/build_story_precompute.py   # ~25 min: trains baseline HGBR-MSE, sweeps
+
+story-nb:
+	$(PY) scripts/build_story_notebook.py
+	$(PY) -m jupyter nbconvert --to notebook --execute --inplace \
+		--ExecutePreprocessor.kernel_name=python3 notebooks/03_story.ipynb
+
+story: story-precompute story-nb
 
 clean:
 	rm -rf build *.egg-info src/*.egg-info .pytest_cache

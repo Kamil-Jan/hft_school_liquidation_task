@@ -15,9 +15,27 @@ make walkforward WF_SPECS=...      # expanding-window OOS judge (baseline|regime
 make feature-select                # leak-free N-sweep -> FEATURE_SETS candidates (reads panels)
 make baselines                     # full-data PnL_all + turnover (reference; ~4 min)
 make eda                           # rebuild + execute notebooks/01_exploration.ipynb
+make feature-nb                    # rebuild + execute notebooks/02_feature_selection.ipynb
+make story                         # rebuild + execute notebooks/03_story.ipynb (~25 min)
 .venv/bin/python -m pytest         # tests directly
 ```
-**Order from scratch:** `make install → make panel → make train`. `study`/`baselines`/`eda` are independent.
+**Order from scratch:** `make install → make panel → make train`. `baselines`/`eda` are independent.
+
+**For `make story`** (the full-narrative notebook): assumes panels + shipped models + EDA
+aggregates + `walkforward_{shipped,objective,regime}.parquet` + `regime_by_month.parquet` are
+already on disk. Trigger sequence the first time:
+```bash
+make install panel train eda regime
+make walkforward WF_SPECS=shipped
+make walkforward WF_SPECS=objective
+make walkforward WF_SPECS=regime
+make story        # = story-precompute (~25 min: trains baseline HGBR-MSE for comparison) + story-nb
+```
+After that, `make story-nb` alone re-renders the notebook in seconds (the precompute parquets
+under `artifacts/report/story/` are stable until you retrain). The `story-precompute` script is
+the only thing in this pipeline that retrains a model — it fits one baseline HGBR-MSE per
+`(sym, τ)` so the notebook can show baseline-vs-shipped threshold curves and permutation
+importance side by side.
 
 ## Memory & performance (16 GB RAM — this matters)
 - Trade files are 400–700M rows; **never `read_parquet` them whole**. Patterns that work:

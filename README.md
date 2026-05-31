@@ -207,14 +207,45 @@ make feature-select   # leak-free N-sweep -> FEATURE_SETS dict + feature_selecti
 make feature-explain  # why the chosen features help -> feature_explanations.parquet
 make eda         # rebuild + execute notebooks/01_exploration.ipynb
 make feature-nb  # rebuild + execute notebooks/02_feature_selection.ipynb (leak-free study)
+make story       # rebuild + execute notebooks/03_story.ipynb — the full narrative (~25 min)
 make evaluate    # run signal() on a data dir, report Score/turnover per (sym,τ)
 ```
 
 From scratch: `make install → panel → train` (and `baselines` for reference). `make train` writes
 `artifacts/model_<sym>_<tau>.joblib` (each carrying its fitted threshold + estimator spec) and a
 report (`artifacts/report/report.md` + figures). Executed notebooks:
-`notebooks/01_exploration.ipynb` (EDA, 13 charts; §6.4 = liquidation-cascade microstructure) and `02_feature_selection.ipynb` (incl. §8, the
-leak-free selection study).
+`notebooks/01_exploration.ipynb` (EDA, 13 charts; §6.4 = liquidation-cascade microstructure),
+`02_feature_selection.ipynb` (incl. §8, the leak-free selection study),
+and `03_story.ipynb` (end-to-end story: EDA + methodology + results, 16 charts).
+
+### Building the story notebook
+
+`notebooks/03_story.ipynb` is the end-to-end narrative: Section 1 = EDA findings with
+the maker-markout-by-cascade-phase chart, Section 2 = data splits / architecture /
+threshold-selection / features (with quintile-edge bars), Section 3 = baseline →
+regime-diagnosis → loss/recency ablation → shipped (with per-month walk-forward bars
+and permutation importance for both baseline and shipped).
+
+```bash
+# one-time prerequisites (all also needed for `make train` etc.):
+make install
+make panel        # builds artifacts/panel_<sym>.parquet
+make train        # writes artifacts/model_<sym>_<τ>.joblib (shipped models)
+make eda          # writes EDA aggregates + cascade_phase_<sym>.parquet
+make regime       # writes artifacts/report/regime_by_month.parquet
+make walkforward WF_SPECS=shipped     # writes walkforward_shipped.parquet
+make walkforward WF_SPECS=objective   # writes walkforward_objective.parquet
+make walkforward WF_SPECS=regime      # writes walkforward_regime.parquet
+
+# then the story notebook itself:
+make story        # = story-precompute + story-nb (~25 min total)
+```
+
+`make story-precompute` (~25 min) trains a baseline HGBR-MSE per `(sym, τ)` cell,
+sweeps the validation threshold curves, and permutes feature importance for both
+baseline and shipped — writing three flat parquets to `artifacts/report/story/`.
+`make story-nb` then assembles + executes the notebook in seconds. Once the
+precompute parquets exist, only `make story-nb` is needed to re-render.
 
 ---
 

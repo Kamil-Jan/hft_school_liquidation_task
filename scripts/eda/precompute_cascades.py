@@ -192,7 +192,10 @@ def process(sym: str, book) -> int:
     phase[off_before <= 30] = "pre"
     panel = panel.with_columns(pl.Series("phase", phase))
     pf = (panel.filter(pl.col("phase") != "quiet").group_by("phase")
-          .agg(n_trades=pl.len(), pnl_120=pl.col("pnl_120").fill_nan(None).mean(),
+          .agg(n_trades=pl.len(),
+               pnl_30=pl.col("pnl_30").fill_nan(None).mean(),
+               pnl_120=pl.col("pnl_120").fill_nan(None).mean(),
+               pnl_300=pl.col("pnl_300").fill_nan(None).mean(),
                **{f: pl.col(f).fill_nan(None).mean() for f in FEATS}))
 
     out = []
@@ -207,7 +210,8 @@ def process(sym: str, book) -> int:
                "binance_notional": ph[p]["bn"], "bybit_notional": ph[p]["yn"]}
         fr = pf.filter(pl.col("phase") == p)
         rec["n_trades"] = int(fr["n_trades"][0]) if fr.height else 0
-        rec["pnl_120"] = float(fr["pnl_120"][0]) if fr.height else np.nan
+        for h in ("30", "120", "300"):
+            rec[f"pnl_{h}"] = float(fr[f"pnl_{h}"][0]) if fr.height else np.nan
         for f in FEATS:
             rec[f] = float(fr[f][0]) if fr.height else np.nan
         out.append(rec)

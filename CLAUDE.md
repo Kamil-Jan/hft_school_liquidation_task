@@ -24,8 +24,10 @@ see [`.claude/docs/data-and-conventions.md`](.claude/docs/data-and-conventions.m
   `evaluate.py`, `build_feature_selection_nb.py`, `select_features.py` (leak-free N-sweep),
   `analyze_feature_sets.py` (why-they-help), `patch_lightgbm.py`; `scripts/eda/` builds the
   exploration notebook.
-- **`notebooks/01_exploration.ipynb`** (EDA, 13 charts; §6.4 = liquidation-cascade microstructure) and
-  **`02_feature_selection.ipynb`** (`make feature-nb`; §8 = leak-free selection) — executed narratives.
+- **`notebooks/01_exploration.ipynb`** (EDA, 13 charts; §6.4 = liquidation-cascade microstructure),
+  **`02_feature_selection.ipynb`** (`make feature-nb`; §8 = leak-free selection), and
+  **`03_story.ipynb`** (`make story`; full EDA → methodology → results narrative, 16 charts —
+  see [`Building the story notebook`](README.md#building-the-story-notebook)).
 - **`tests/`** — pytest (45 tests; spec math + features + thresholding + signal + model + backtest + select_features).
 - **`artifacts/`** — all computed outputs (gitignored): `baselines.parquet`,
   `flow_grid_<sym>.parquet`, `panel_<sym>.parquet`, `model_<sym>_<tau>.joblib`, `report/`
@@ -47,8 +49,12 @@ make regime      # per-month edge/markout/vol diagnostic
 make report      # regenerate report from trained models (no refit)
 make eda         # rebuild + execute the exploration notebook
 make feature-nb  # rebuild + execute notebooks/02_feature_selection.ipynb (leak-free study)
+make story       # rebuild + execute notebooks/03_story.ipynb — full narrative (~25 min)
 ```
 Pipeline order from scratch: `install → panel → train` (and `baselines` for reference).
+For `make story`, also run `eda + regime + walkforward WF_SPECS=shipped + objective + regime`
+once to populate the parquets the notebook reads (it does not retrain anything other than the
+baseline HGBR-MSE it needs for comparison curves).
 
 ## Conventions that bite (verify, don't assume)
 - **Timestamps are int64 microseconds UTC.** `t/1e6` = epoch seconds. (ms→year 57000.)
