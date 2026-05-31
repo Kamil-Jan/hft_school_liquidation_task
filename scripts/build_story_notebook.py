@@ -1140,17 +1140,47 @@ evidence, not the importance std.
 
 ## 3.7 Bottom line
 
+Two complementary OOS numbers per cell:
+
+* **Score = PnL_kept − PnL_all** (bps). The spec's reward — *how much the
+  filter beats keeping every trade.* This is what `make train` optimises.
+* **PnL_kept** (bps). The maker's actual w-weighted markout on the trades the
+  filter kept. *This is what shows up in the maker's P&L statement.*
+
+(Score is what the contest grades; PnL_kept is what the desk feels.)
+
 | | BTC τ=30 | τ=120 | τ=300 | ETH τ=30 | τ=120 | τ=300 |
 |---|---|---|---|---|---|---|
-| baseline mean OOS Score | +1.30 | +1.32 | +1.56 | +2.31 | +2.27 | +0.46 |
-| shipped mean OOS Score | **+1.61** | **+2.14** | **+1.99** | **+2.78** | **+2.72** | **+2.70** |
-| March alone, baseline | +1.06 | +0.65 | +0.48 | +0.71 | −0.82 | −7.06 |
-| March alone, shipped | +1.24 | +0.66 | +0.43 | +0.55 | **+1.02** | **+0.26** |
+| mean OOS **Score** — baseline | +1.30 | +1.32 | +1.56 | +2.31 | +2.27 | +0.46 |
+| mean OOS **Score** — shipped | **+1.61** | **+2.14** | **+1.99** | **+2.78** | **+2.72** | **+2.70** |
+| mean OOS **PnL_kept** — baseline | +1.13 | +1.18 | +1.41 | +2.40 | +2.32 | +0.54 |
+| mean OOS **PnL_kept** — shipped | **+1.44** | **+2.00** | **+1.83** | **+2.87** | **+2.77** | **+2.78** |
+| March **Score** — baseline | +1.06 | +0.65 | +0.48 | +0.71 | −0.82 | −7.06 |
+| March **Score** — shipped | +1.24 | +0.66 | +0.43 | +0.55 | **+1.02** | **+0.26** |
+| March **PnL_kept** — baseline | +0.92 | +0.44 | +0.23 | +0.62 | **−0.98** | **−7.25** |
+| March **PnL_kept** — shipped | +1.09 | +0.46 | +0.19 | +0.48 | **+0.85** | **+0.07** |
 
-The shipped configuration improves mean OOS Score on every cell, and — most
-importantly — turns the two worst-failing March cells (ETH τ=120 and τ=300)
-from significant losses into small wins. That is the model that gets deployed
-to `signal()`.
+The shipped configuration improves mean OOS Score *and* mean OOS PnL_kept on
+every cell — and most importantly, turns ETH τ=120 and τ=300 March from a
+deep **negative-PnL** outcome (the maker would have *paid* −1 bp / −7.3 bps
+on the trades it kept) into a small positive (+0.85 / +0.07 bps). That's the
+model that gets deployed to `signal()`.
+
+**Numbers verified live from `walkforward_shipped.parquet`** (so they will
+update on re-train):
+""")
+
+code(r"""
+df = pl.read_parquet(ART/"report"/"walkforward_shipped.parquet")
+g = (df.group_by(["sym","tau","spec"])
+       .agg(mean_score=pl.col("score").mean(),
+            mean_pnl_kept=pl.col("pnl_kept").mean(),
+            mar_score=pl.col("score").filter(pl.col("month")=="2026-03").mean(),
+            mar_pnl_kept=pl.col("pnl_kept").filter(pl.col("month")=="2026-03").mean())
+       .sort(["sym","tau","spec"])
+       .with_columns(pl.col("mean_score").round(2), pl.col("mean_pnl_kept").round(2),
+                     pl.col("mar_score").round(2), pl.col("mar_pnl_kept").round(2)))
+print(g.to_pandas().to_string(index=False))
 """)
 
 # ----------------------------------------------------------------------------
