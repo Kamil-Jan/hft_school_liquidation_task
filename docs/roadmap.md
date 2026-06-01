@@ -1,5 +1,36 @@
 # Roadmap
 
+## Open questions and known limits
+
+These are the honest gaps. The walk-forward OOS Scores are real, but the
+following points constrain how widely they should be extrapolated.
+
+- **Three OOS months is modest.** Feb / Mar / Apr 2026 is the only held-out
+  window the per-cell estimator choice has been judged on. Cell-level
+  selection optimism is possible — re-judge when more data is available, or
+  on a window that is not a mean-reverting drawdown.
+- **Single drawdown regime.** Both symbols fell over the observed quarter
+  (BTC ~90k → ~60k, ETH ~3450 → ~1750); the liquidation → mean-reversion
+  edge is strongest in exactly this kind of regime, and may weaken or flip
+  in a strong trend. The December and March sign-flips already show the
+  edge is regime-conditional.
+- **No Bybit BBO or own-order data.** The Bybit feed is liquidations-only;
+  we have no Bybit book or trade tape, and no own-order / queue-position
+  signal. The cross-exchange thesis is therefore inferred from forced
+  prints, not from quote dynamics.
+- **Tape-level microstructure.** True OFI / VPIN / sweep-run features need
+  finer-than-1 s or volume-bucket structure that the 1 s flow grid does not
+  expose; the windowed flow features approximate the same quantities.
+- **Turnover constraint scope.** The spec is ambiguous on per-symbol vs
+  pooled-across-universe turnover. The implementation enforces per-symbol
+  (stricter); either reading yields ≥ ~25 000× headroom on the floor.
+- **Hidden test call shape.** Whether the grader calls `signal()` once per
+  symbol or on a mixed frame is not specified; `signal()` handles both
+  paths via symbol inference.
+- **Bybit lead robustness.** The +200 ms shift is honoured and the event
+  study suggests genuine cross-exchange information, but this should be
+  re-checked out-of-regime when more data is available.
+
 ## Done
 - **EDA** — 4 datasets characterised; conventions verified by hand; cross-source event
   studies; executed notebook (`notebooks/01_exploration.ipynb`).
@@ -97,15 +128,11 @@
     full `signal()` model path is exercised in CI, not just the pure functions.
 13. **`git init`** — the repo is currently untracked.
 
-## Open questions
-- Is the turnover constraint per-symbol or pooled across the universe? (Ambiguous in spec;
-  we treat per-symbol, which is stricter/safe. Either way it barely binds.)
-- Does the hidden test call `signal()` once per symbol (assumed) or on a mixed frame?
-- How much of the Bybit edge is real cross-exchange information vs. coincident timing? (The
-  +200 ms shift is honoured; the event study suggests it's genuine lead, but worth re-checking
-  out-of-regime.)
+## Engineering constraints worth knowing
 
-## Where the bodies are buried
-- 16 GB RAM ⇒ all the chunked/searchsorted patterns are deliberate; don't refactor to
-  whole-file loads or `join_asof` (see workflows-and-gotchas.md).
-- Bybit feed unsorted + needs +200 ms; trades/liq `side` semantics differ; µs timestamps.
+- 16 GB RAM forces all the chunked/`searchsorted` patterns throughout the
+  pipeline; refactoring to whole-file loads or Polars `join_asof` would OOM
+  on the ETH tape (see `workflows.md` for the patterns).
+- The Bybit feed is not time-sorted and needs `+200 ms`; trades and
+  liquidations use the same `side` keyword for different things (taker vs
+  liq-order); timestamps are int64 µs UTC (see `data-and-conventions.md`).

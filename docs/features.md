@@ -7,9 +7,11 @@ a 1-second mid grid + a 1-second trade-flow grid), so a trade is featurised
 **identically** whether it is in the training panel (`make panel`) or scored live in
 the submission path (`signal()`).
 
-> Training can keep only the top-N most important features per horizon — set
-> `N_FEATURES` (or `make train N_FEATURES=30`); ranking is permutation importance on
-> validation. Default keeps all. Each τ's model stores (and `signal()` applies) its own list.
+Training can prune to the top-N most important features per horizon — set
+`N_FEATURES` (or `make train N_FEATURES=30`); ranking is permutation importance on a
+train-internal selection block (val/test never touched — see "Leak-free feature
+selection" below). The default keeps all 73, and the OOS gate prefers it (5/6
+cells). Each τ's model stores (and `signal()` applies) its own feature list.
 
 Anything a feature can't define is left **NaN** (e.g. before the BBO starts, or no
 prior liquidation) — `HistGradientBoostingRegressor` routes NaN natively, so no
@@ -227,9 +229,17 @@ train→val permutation-importance stability, PCA, and a top-N validation-Score 
   **per-`(sym,τ)` N**. PCA: no. ETH's τ120/300 weakness is **regime shift, not excess features** —
   address it with calibration / monotonic constraints / recency-weighting, not pruning.
 
-### ⚠️ Caveat: selecting features on validation overfits it (val-selection leak)
+### Methodological note: the val-selection leak
 
-A first cut built per-`(sym,τ)` `FEATURE_SETS` (redundancy-filtered to one feature per
+The first feature-selection attempt ranked permutation importance on the validation
+month and then judged the curated set on the same validation month — a double-dip
+that lifted validation while degrading the held-out April test. Both the ranking
+and the judging touched the same data, so the selection was implicitly tuned to
+validation noise. The fix below moves ranking to a *train-internal* fold and judges
+on the walk-forward harness (never on validation), at the cost of some optimism
+in the train-internal sweep that the OOS gate then catches.
+
+The original pass built per-`(sym,τ)` `FEATURE_SETS` (redundancy-filtered to one feature per
 |corr|>0.75 cluster, then top-N by **validation** permutation importance;
 `scripts/select_features.py`) and retrained per-symbol on them. Result vs all-73:
 
@@ -245,15 +255,16 @@ validation set — val rises because we optimised it, but the truly-out-of-sampl
 not too-few-features.) The dedup-first method is sound; the flaw is **selecting on val**.
 
 **Decision (reverted):** ship **all features** per model; `config.FEATURE_SETS = {}`. The notebook
-+ `select_features.py` are kept. Feature selection is **deferred** — redo it **leak-free**: rank
-importance on a *train-internal* fold (split train into fit/selection), leaving val and test as
-honest checks, then populate `FEATURE_SETS` and confirm on test. **→ Done; see next section.**
+and `select_features.py` are kept. Feature selection is redone leak-free: rank
+importance on a *train-internal* fold (split train into fit/selection), leave val and
+test as honest checks, then populate `FEATURE_SETS` and confirm on the OOS gate —
+described in the next section.
 
 ## Leak-free feature selection — chosen sets and why they help (2026-05-26)
 
 The redo (`scripts/select_features.py`, `make feature-select`) ranks importance leak-free and is
-judged on the walk-forward OOS harness — never on validation. Two estimators, two jobs (see
-[[feature-selection]] memory): a **RANKER** (MSE-HGBR, permuted on the later-20% *train-internal
+judged on the walk-forward OOS harness — never on validation. Two estimators, two jobs:
+a **RANKER** (MSE-HGBR, permuted on the later-20% *train-internal
 selection block*, embargoed) only *orders* features; a **JUDGE** (the deployed per-`(sym,τ)`
 estimator via `model.fit_model`) picks N by a train-internal sweep + parsimony knee (`pick_n`). The
 old hardcoded, val-derived `NMAP` is gone. Adoption is then decided **only** on the OOS gate

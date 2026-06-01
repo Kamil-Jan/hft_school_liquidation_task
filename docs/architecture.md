@@ -47,17 +47,39 @@ BookTop, Liquidations (sorted numpy arrays)        sample_trades / iter_trade_ba
 ```
 
 ## The submission path (`signal._model_signal`)
-1. Infer the symbol (`ticker` col or price level) and load its per-τ models from
-   `artifacts/model_<sym>_<tau>.joblib` (keep-all fallback + warning if absent). A model may
-   be HistGBR or LightGBM — `predict_from_features` calls `.predict` either way (loading a
-   LightGBM blob requires `lightgbm` importable; see README/`patch_lightgbm.py`).
-2. Build one `FeatureContext` from the passed frames (`io.book_top_from_frame`,
-   `io.liquidations_from_frame`, `io.flow_grid_from_trades`). The context precomputes the
-   1-second mid grid (rolling vol/amplitude/regime), the flow grid, and mid-change timestamps once.
-3. Iterate trades in `BATCH = 5M` chunks: `compute_features` → `model.predict_from_features` per τ →
-   threshold (each model's persisted Score-max cutoff, or supplied `thresholds[tau]`, else
-   expected-value `score<cost`) → fill the 0/1 output. Memory stays bounded (output is 1 byte/trade;
-   feature matrix is per-batch).
+
+The submission entry point is engineered to (a) stay inside the 16 GB RAM budget on
+the 1.4 B-row tape, (b) work uniformly across estimator kinds (HistGBR and LightGBM
+both expose `.predict`, higher ⇒ keep — `signal()` does not branch on model type),
+and (c) fail safely when the trained artefacts are absent (keep-all fallback with a
+warning) so a reviewer who runs `make evaluate` without first running `make train`
+gets a meaningful baseline rather than a crash.
+
+1. **Symbol inference + model load.** `signal()` infers the symbol from the
+   `ticker` column when present, falling back to a price-level heuristic
+   (`price.median() > 10_000` → BTC) when the column is absent. It then loads
+   `artifacts/model_<sym>_<tau>.joblib` for each τ. If a joblib is missing, the
+   path returns keep-all (filter ≡ 0) with a warning rather than raising — a
+   submission-friendly default. Loading a LightGBM blob requires `lightgbm`
+   importable; see `scripts/patch_lightgbm.py` for the macOS OpenMP wiring.
+2. **One `FeatureContext` per call.** Built from the passed frames
+   (`io.book_top_from_frame`, `io.liquidations_from_frame`,
+   `io.flow_grid_from_trades`). The context precomputes the 1 s mid grid (rolling
+   vol/amplitude/regime), the 1 s trade-flow grid, and mid-change timestamps once
+   — every per-trade feature lookup is then an `O(log n)` `searchsorted` over a
+   sorted array. The forward-fill mid uses `searchsorted(side='right') - 1`, not
+   `join_asof`, which OOMs on the ETH tape; windowed liquidation pressure uses
+   prefix-sum + two `searchsorted` for `O(1)` per-window cost.
+3. **Batched scoring.** Iterate trades in `BATCH = 5M` chunks: `compute_features`
+   → `model.predict_from_features` per τ → threshold (each model's persisted
+   Score-max cutoff, or supplied `thresholds[tau]`, else expected-value `score < cost`)
+   → fill the 0/1 output. Memory stays bounded (output is 1 byte/trade; feature
+   matrix is per-batch and freed after each chunk).
+
+The predict path is **estimator-agnostic** by design. Switching a cell from HGBR
+to LightGBM (or back) requires only `config.MODEL_SPECS` + `model.fit_model`
+changes — `signal.py` is untouched as long as the estimator exposes `.predict`
+where higher ⇒ keep.
 
 ## How to extend
 - **Add a feature:** write a pure fn in `features.py`, add it inside `compute_features`

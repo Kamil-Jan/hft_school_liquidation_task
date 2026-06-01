@@ -1,6 +1,6 @@
 # CLAUDE.md — orientation for AI sessions
 
-Read this first. Deeper reference lives in [`.claude/docs/`](.claude/docs/) (linked at the bottom).
+AI-session orientation. Public docs live under [`docs/`](../docs/); links below.
 
 ## What this project is
 Build a signal that **filters Binance perpetual maker trades** (BTC & ETH) using
@@ -10,7 +10,7 @@ The deliverable is a function `signal(trades, bbo, liq_binance, liq_bybit)` retu
 for each τ ∈ {30,120,300}s, a 0/1 array (1 = filter out). Spec: [`description.md`](description.md)
 (in Russian). Data is 179 days, 2025-11-01 → 2026-04-28 UTC. The train/val/test split
 is configurable in `config.py` (four dates + a `USE_TEST` toggle; leak-safe embargo) —
-see [`.claude/docs/data-and-conventions.md`](.claude/docs/data-and-conventions.md).
+see [`docs/data-and-conventions.md`](../docs/data-and-conventions.md).
 
 ## Where things are
 - **`src/liqsignal/`** — installable package (`pip install -e .`). Modules:
@@ -87,7 +87,7 @@ Top features unchanged (`bybit_liqabs_300s`, `hour`, `bybit_liqalign_300s`, `amp
 the OOS gate (`walk_forward.py --specs features`); **all-73 won 5/6 cells** (only ETH τ30 marginally
 passed), because the edge is spread across many consistent-sign features. See `make feature-explain`
 + features.md. See `artifacts/report/report.md` after `make train`; full results in
-[`.claude/docs/findings.md`](.claude/docs/findings.md).
+[`docs/results.md`](../docs/results.md).
 
 ## Core thesis
 A liquidation marks the local extreme of a fast move → tiny same-direction
@@ -99,9 +99,9 @@ symbols; March for ETH), which is why ETH long-τ validation went negative and w
 conservative quantile objective (which won't bet on uncertain trades) helps there.
 
 ## Deeper docs
-- [`.claude/docs/architecture.md`](.claude/docs/architecture.md) — package design, data flow, how to extend.
-- [`.claude/docs/data-and-conventions.md`](.claude/docs/data-and-conventions.md) — schemas, scale, quirks, the conventions in detail.
-- [`.claude/docs/features.md`](.claude/docs/features.md) — the 73 model features: definition, units, rationale.
-- [`.claude/docs/findings.md`](.claude/docs/findings.md) — EDA + signal + model results.
-- [`.claude/docs/workflows-and-gotchas.md`](.claude/docs/workflows-and-gotchas.md) — commands, recipes, memory patterns, pitfalls.
-- [`.claude/docs/roadmap.md`](.claude/docs/roadmap.md) — done / next / open questions.
+- [`docs/architecture.md`](../docs/architecture.md) — package design, data flow, how to extend.
+- [`docs/data-and-conventions.md`](../docs/data-and-conventions.md) — schemas, scale, quirks, the conventions in detail.
+- [`docs/features.md`](../docs/features.md) — the 73 model features: definition, units, rationale.
+- [`docs/results.md`](../docs/results.md) — EDA + signal + model results.
+- [`docs/workflows.md`](../docs/workflows.md) — commands, recipes, memory patterns, pitfalls.
+- [`docs/roadmap.md`](../docs/roadmap.md) — done / next / open questions.

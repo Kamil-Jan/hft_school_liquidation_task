@@ -1206,7 +1206,7 @@ w-means — both means are computed on the full untruncated data.
 code(r"""
 import joblib
 fig, axes = plt.subplots(2, 3, figsize=(15, 7.5))
-XLIM = {30: 6.0, 120: 14.0, 300: 30.0}
+XLIM = {30: 15.0, 120: 20.0, 300: 50.0}
 for i, sym in enumerate(SYMS):
     panel, _ = analysis.load_panel(sym)
     held = panel.filter(pl.col("split").is_in(["val", "test"]))
