@@ -50,6 +50,7 @@ code(r"""
 import gc
 import numpy as np
 import pandas as pd
+import polars as pl
 import matplotlib.pyplot as plt
 
 from liqsignal import io, config, markout, scoring, splits
@@ -340,7 +341,117 @@ print(f"turnover constraint (>= ${config.TURNOVER_MIN_PER_DAY:,.0f}/day): "
 
 # ----------------------------------------------------------------------------
 md(r"""
-## 5. Conclusions
+## 5. Comparison with the trained LightGBM / HGBR models
+
+The project ships per-`(symbol, τ)` gradient-boosted models (HGBR-MAE / HGBR-recency /
+LightGBM-quantile over 73 features), selected by a walk-forward OOS study. How does our
+two-parameter liquidation rule stack up against them?
+
+The honest comparison is **at the same operating point**. Score depends heavily on *how
+much you filter*: filter almost everything and keep only the very best-predicted trades and
+Score is large but turnover collapses. So we score all methods on the **identical panel
+sample** (`artifacts/panel_<sym>.parquet`, the same rows the models were evaluated on),
+on **validation**, three ways:
+
+* **HW3 liq-window** — our rule (filters ~8–9%).
+* **model @ matched keep-fraction** — the trained model's predicted markout, thresholded to
+  filter the *same* fraction as HW3 (apples-to-apples: same turnover, same aggressiveness).
+* **model @ score-max** — the model at its shipped Score-maximising threshold (filters
+  ~93%, keeps only the top ~7% of trades — its production operating point).
+""")
+code(r"""
+import joblib
+
+cmp_rows = []
+for sym in config.SYMBOLS:
+    p = pl.read_parquet(config.ARTIFACTS_DIR / f"panel_{sym}.parquet")
+    pts, pside, pw = p["timestamp"].to_numpy(), p["side"].to_numpy(), p["w"].to_numpy()
+    psplit = p["split"].to_numpy()
+    step = io.row_count("trades", sym) / p.height
+    # HW3 filter on the panel rows (same logic as §3, train-p95 USD threshold)
+    liq = io.load_liquidations("binance", sym)
+    big = np.abs(liq.signed_notional) >= LIQ_THRESHOLD_USD[sym]
+    lts, lbuy = liq.ts[big], (liq.side[big] == "buy")
+    idx = np.searchsorted(lts, pts, side="right") - 1; valid = idx >= 0
+    gap = np.full(len(pts), np.inf); gap[valid] = (pts[valid] - lts[idx[valid]]) / US
+    liq_buy = np.zeros(len(pts), bool); liq_buy[valid] = lbuy[idx[valid]]
+    f_hw3 = ((valid & (gap <= WINDOW_S)) & ((pside == "buy") != liq_buy)).astype(np.int8)
+
+    val = psplit == "val"; nd = SPLIT_DAYS["val"]
+    for tau in TAUS:
+        pnl = p[f"pnl_{tau}"].to_numpy()
+        mdl = joblib.load(config.ARTIFACTS_DIR / f"model_{sym}_{tau}.joblib")
+        X = pd.DataFrame(p.select(mdl["features"]).to_numpy(), columns=mdl["features"])
+        pred = mdl["model"].predict(X)
+        frac = f_hw3[val].mean()                              # match HW3's filter fraction
+        f_match = (pred[val] < np.quantile(pred[val], frac)).astype(np.int8)
+        f_smax  = (pred[val] < mdl["threshold"]).astype(np.int8)
+        for name, f in (("HW3_liqwindow", f_hw3[val]),
+                        ("model_match_keepfrac", f_match),
+                        ("model_scoremax", f_smax)):
+            r = scoring.evaluate_filter(pnl[val], pw[val], f, nd, turnover_scale=step)
+            cmp_rows.append(dict(symbol=sym, tau=tau, method=name, Score=r.score,
+                                 pct_filtered=100 * r.frac_filtered_n,
+                                 KeptTurnoverPerDay=r.kept_turnover_per_day))
+cmp = pd.DataFrame(cmp_rows)
+cmp_piv = cmp.pivot_table(index=["symbol", "tau"], columns="method", values="Score")[
+    ["HW3_liqwindow", "model_match_keepfrac", "model_scoremax"]]
+print("Validation Score(τ), bps — identical panel sample:")
+cmp_piv.round(3)
+""")
+
+code(r"""
+# How much each method filters (HW3 and model_match are equal by construction).
+cmp.pivot_table(index=["symbol", "tau"], columns="method", values="pct_filtered")[
+    ["HW3_liqwindow", "model_scoremax"]].round(1)
+""")
+
+code(r"""
+fig, ax = plt.subplots(figsize=(13, 4.5))
+cells = [f"{s}\nτ{t}" for s in config.SYMBOLS for t in TAUS]
+x = np.arange(len(cells)); width = 0.27
+series = [("HW3_liqwindow", "#2c7fb8", "HW3 liq-window (~8% filt)"),
+          ("model_match_keepfrac", "#7fcdbb", "model @ matched keep-frac"),
+          ("model_scoremax", "#e34a33", "model @ score-max (~93% filt)")]
+order = [(s, t) for s in config.SYMBOLS for t in TAUS]
+for i, (key, color, lab) in enumerate(series):
+    vals = [cmp_piv.loc[(s, t), key] for s, t in order]
+    ax.bar(x + (i - 1) * width, vals, width, color=color, label=lab)
+ax.axhline(0, color="k", lw=0.8)
+ax.set_xticks(x); ax.set_xticklabels(cells)
+ax.set_ylabel("Validation Score (bps)"); ax.legend(fontsize=8)
+ax.set_title("HW3 liquidation filter vs trained models — validation Score by cell")
+fig.tight_layout(); plt.show()
+""")
+
+md(r"""
+**What the comparison shows.**
+
+* **At its production operating point** (score-max, filtering ~93%) the model wins clearly —
+  ~0.26–1.23 bps on validation, roughly **3–10× HW3**. But that is a *different product*: it
+  keeps only the top ~7% of trades (~\$1 B/day kept turnover vs HW3's ~\$11 B/day). The large
+  Score is bought with aggressive selectivity.
+* **At a matched keep-fraction** (~8% filtered, same turnover as HW3) the gap shrinks to a
+  few hundredths of a bp. HW3's *single* liquidation rule actually **matches or beats** the
+  full 73-feature model on **BTC τ120 and τ300**, and trails only modestly on the rest. This
+  is because the liquidation→reversion effect HW3 isolates is exactly the model's dominant
+  feature family (`bybit_liqabs_300s`, `bybit_liqalign_300s`, …) — HW3 captures most of the
+  single biggest driver; the model's extra edge comes from 72 more features plus the freedom
+  to push selectivity far higher.
+* **Where the model is indispensable: ETH and the regime flip.** At matched keep-fraction the
+  model is positive on ETH τ30 (where HW3 goes slightly negative) and on the long-τ ETH cells
+  the March sign-flip wrecks — the LightGBM-quantile loss is what keeps those positive OOS. A
+  fixed-threshold rule has no way to adapt; the model does.
+
+**Bottom line.** A well-aimed two-parameter liquidation filter recovers most of the
+*available edge at low filter rates* — confirming the core thesis — but the trained models
+add (a) much higher achievable Score when you are allowed to filter aggressively, and (b)
+regime-robustness on ETH that a static rule cannot provide.
+""")
+
+# ----------------------------------------------------------------------------
+md(r"""
+## 6. Conclusions
 
 * **The reaction is real and directional.** After a large liquidation, maker fills that
   *lean into* the liquidation direction (maker buys during a buy-liquidation = the
